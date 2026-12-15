@@ -5,52 +5,90 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>星星消消乐</title>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: "Microsoft YaHei", sans-serif; background: linear-gradient(160deg,#1b2340,#3a2a5e); color:#fff; min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:24px 12px; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:"Microsoft YaHei",sans-serif; background:linear-gradient(160deg,#1b2340,#3a2a5e); color:#fff; min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:22px 12px; }
   h1 { font-size:28px; margin-bottom:6px; }
-  .sub { opacity:.8; margin-bottom:16px; font-size:14px; }
-  .hud { display:flex; gap:24px; margin-bottom:14px; font-size:16px; }
+  .sub { opacity:.85; margin-bottom:14px; font-size:14px; text-align:center; }
+  .hud { display:flex; gap:18px; flex-wrap:wrap; justify-content:center; margin-bottom:12px; font-size:15px; }
   .hud b { color:#ffd95e; }
+  #progressWrap { width:min(476px,92vw); height:12px; background:rgba(255,255,255,.15); border-radius:999px; overflow:hidden; margin-bottom:12px; }
+  #progress { height:100%; width:0; background:linear-gradient(90deg,#ffd95e,#ff9d5c); transition:width .3s; }
   #board { display:grid; grid-template-columns:repeat(8,52px); grid-template-rows:repeat(8,52px); gap:6px; background:rgba(255,255,255,.08); padding:10px; border-radius:16px; }
-  .cell { width:52px; height:52px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:30px; cursor:pointer; background:rgba(255,255,255,.12); transition:transform .15s, background .15s; user-select:none; }
+  .cell { width:52px; height:52px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:30px; cursor:pointer; background:rgba(255,255,255,.12); transition:transform .15s,background .15s; user-select:none; }
   .cell:hover { transform:scale(1.06); }
   .cell.selected { background:#ffd95e; transform:scale(1.12); }
   .cell.pop { animation:pop .3s forwards; }
-  @keyframes pop { 50%{transform:scale(1.35)} 100%{transform:scale(0); opacity:0} }
-  button { margin-top:18px; padding:10px 28px; font-size:16px; border:none; border-radius:999px; background:#ffd95e; color:#3a2a5e; font-weight:bold; cursor:pointer; }
+  @keyframes pop { 50%{transform:scale(1.35)} 100%{transform:scale(0);opacity:0} }
+  .row { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin-top:16px; }
+  button { padding:10px 22px; font-size:15px; border:none; border-radius:999px; background:#ffd95e; color:#3a2a5e; font-weight:bold; cursor:pointer; }
   button:hover { background:#ffe58a; }
-  #msg { margin-top:12px; min-height:22px; color:#ffd95e; }
-  @media (max-width:520px){ #board{grid-template-columns:repeat(8,40px);grid-template-rows:repeat(8,40px)} .cell{width:40px;height:40px;font-size:24px} }
+  button.ghost { background:rgba(255,255,255,.15); color:#fff; }
+  #msg { margin-top:12px; min-height:24px; color:#ffd95e; text-align:center; font-size:17px; }
+  #levels { display:none; grid-template-columns:repeat(8,52px); gap:8px; margin-top:8px; }
+  .lv { width:52px; height:52px; border-radius:12px; border:none; background:rgba(255,255,255,.15); color:#fff; font-size:17px; cursor:pointer; }
+  .lv.done { background:#3f9d63; }
+  .lv.current { background:#ffd95e; color:#3a2a5e; font-weight:bold; }
+  .lv:disabled { opacity:.35; cursor:not-allowed; }
+  @media (max-width:520px){
+    #board{grid-template-columns:repeat(8,40px);grid-template-rows:repeat(8,40px)}
+    .cell{width:40px;height:40px;font-size:24px}
+    #levels{grid-template-columns:repeat(5,52px)}
+  }
 </style>
 </head>
 <body>
 <h1>⭐ 星星消消乐</h1>
-<div class="sub">点两个相邻的图案交换，凑齐三个消除</div>
-<div class="hud"><span>分数 <b id="score">0</b></span><span>步数 <b id="moves">30</b></span><span>连消 <b id="combo">x1</b></span></div>
+<div class="sub">点两个相邻的图案交换，凑齐三个消除 · 共 40 关</div>
+<div class="hud">
+  <span>关卡 <b id="level">1</b>/40</span>
+  <span>分数 <b id="score">0</b></span>
+  <span>目标 <b id="target">0</b></span>
+  <span>步数 <b id="moves">0</b></span>
+  <span>连消 <b id="combo">x1</b></span>
+</div>
+<div id="progressWrap"><div id="progress"></div></div>
 <div id="board"></div>
+<div id="levels"></div>
 <div id="msg"></div>
-<button onclick="init()">重新开始</button>
+<div class="row">
+  <button onclick="startLevel(level)">重玩本关</button>
+  <button class="ghost" onclick="toggleLevels()">选关</button>
+  <button class="ghost" id="musicBtn" onclick="toggleMusic()">🎵 音乐：关</button>
+</div>
 <script>
-const N=8, TYPES=['🍎','🍋','🍇','🍓','🫐','🍊'];
-let grid=[], score=0, moves=30, selected=null, busy=false;
+const N=8, ALL=['🍎','🍋','🍇','🍓','🫐','🍊','🍑'];
+// 40 关配置：目标分、步数、水果种类随关卡递增
+const LEVELS=Array.from({length:40},(_,i)=>({
+  target: 450 + i*38 + Math.floor(i/10)*120,
+  moves: Math.max(20, 30 - Math.floor(i/5)),
+  types: i<8 ? 5 : (i<24 ? 6 : 7)
+}));
+let grid=[], score=0, moves=0, level=1, selected=null, busy=false, over=false;
+let unlocked=parseInt(localStorage.getItem('xx_unlocked')||'1');
 const board=document.getElementById('board');
-function rand(){ return Math.floor(Math.random()*TYPES.length); }
-function init(){
-  score=0; moves=30; selected=null; busy=false;
-  do { grid=Array.from({length:N},()=>Array.from({length:N},rand)); } while(findMatches().length||!hasMove());
+const cfg=()=>LEVELS[level-1];
+function rand(){ return Math.floor(Math.random()*cfg().types); }
+function startLevel(lv){
+  level=lv; score=0; moves=cfg().moves; selected=null; busy=false; over=false;
+  document.getElementById('levels').style.display='none';
+  board.style.display='grid';
+  do{ grid=Array.from({length:N},()=>Array.from({length:N},rand)); }while(findMatches().length||!hasMove());
   render(); update();
-  document.getElementById('msg').textContent='';
+  document.getElementById('msg').textContent='第 '+level+' 关：'+cfg().moves+' 步内拿到 '+cfg().target+' 分！';
 }
 function update(){
+  document.getElementById('level').textContent=level;
   document.getElementById('score').textContent=score;
+  document.getElementById('target').textContent=cfg().target;
   document.getElementById('moves').textContent=moves;
+  document.getElementById('progress').style.width=Math.min(100,score/cfg().target*100)+'%';
 }
 function render(popSet){
   board.innerHTML='';
   for(let r=0;r<N;r++) for(let c=0;c<N;c++){
     const d=document.createElement('div');
     d.className='cell'+(selected&&selected[0]===r&&selected[1]===c?' selected':'')+(popSet&&popSet.has(r+','+c)?' pop':'');
-    d.textContent=TYPES[grid[r][c]];
+    d.textContent=ALL[grid[r][c]];
     d.onclick=()=>click(r,c);
     board.appendChild(d);
   }
@@ -74,40 +112,100 @@ function hasMove(){
   return false;
 }
 async function click(r,c){
-  if(busy||moves<=0) return;
+  if(busy||over) return;
+  ensureAudio();
   if(!selected){ selected=[r,c]; render(); return; }
   const [sr,sc]=selected;
   if(sr===r&&sc===c){ selected=null; render(); return; }
   if(Math.abs(sr-r)+Math.abs(sc-c)!==1){ selected=[r,c]; render(); return; }
   selected=null; busy=true;
-  swap([sr,sc],[r,c]); render();
-  await wait(180);
-  if(!findMatches().length){ swap([sr,sc],[r,c]); render(); busy=false; return; }
+  swap([sr,sc],[r,c]); render(); await wait(170);
+  if(!findMatches().length){ swap([sr,sc],[r,c]); render(); sfx(180,.08,'square',.04); busy=false; return; }
   moves--; update();
   let combo=1;
   while(true){
     const m=findMatches(); if(!m.length) break;
     document.getElementById('combo').textContent='x'+combo;
     score+=m.length*10*combo; update();
-    render(new Set(m)); await wait(320);
+    sfx(520+combo*120,.12,'triangle',.08);
+    render(new Set(m)); await wait(310);
     for(const k of m){ const [mr,mc]=k.split(',').map(Number); grid[mr][mc]=-1; }
     for(let c2=0;c2<N;c2++){
       const col=grid.map(row=>row[c2]).filter(v=>v>=0);
       while(col.length<N) col.unshift(rand());
       for(let r2=0;r2<N;r2++) grid[r2][c2]=col[r2];
     }
-    render(); await wait(220); combo++;
+    render(); await wait(210); combo++;
   }
   document.getElementById('combo').textContent='x1';
-  if(!hasMove()){ document.getElementById('msg').textContent='没路啦，棋盘已洗牌！';
+  if(score>=cfg().target){ win(); }
+  else if(moves<=0){ over=true; document.getElementById('msg').textContent='差一点！本关目标 '+cfg().target+' 分，你拿到 '+score+' 分，再试一次吧 💪'; sfx(220,.35,'sawtooth',.05); }
+  else if(!hasMove()){
+    document.getElementById('msg').textContent='没路啦，棋盘已洗牌！';
     do{ grid=Array.from({length:N},()=>Array.from({length:N},rand)); }while(findMatches().length||!hasMove());
     render();
   }
-  if(moves<=0) document.getElementById('msg').textContent='游戏结束！大哥最终得分 '+score+' 分 ⭐';
   busy=false;
 }
+function win(){
+  over=true;
+  const stars=score>=cfg().target*1.6?'⭐⭐⭐':(score>=cfg().target*1.25?'⭐⭐':'⭐');
+  if(level<40 && unlocked<level+1){ unlocked=level+1; localStorage.setItem('xx_unlocked',unlocked); }
+  document.getElementById('msg').innerHTML='🎉 第 '+level+' 关通关！'+stars+' 得分 '+score+
+    (level<40?' <button onclick="startLevel('+(level+1)+')">下一关 →</button>':' 🏆 40 关全通关，大哥威武！');
+  [523,659,784,1047].forEach((f,i)=>setTimeout(()=>sfx(f,.22,'triangle',.09),i*130));
+}
+function toggleLevels(){
+  const box=document.getElementById('levels');
+  const show=box.style.display!=='grid';
+  box.style.display=show?'grid':'none';
+  board.style.display=show?'none':'grid';
+  if(show){
+    box.innerHTML='';
+    for(let i=1;i<=40;i++){
+      const b=document.createElement('button');
+      b.className='lv'+(i<unlocked?' done':'')+(i===level?' current':'');
+      b.textContent=i; b.disabled=i>unlocked;
+      b.onclick=()=>startLevel(i);
+      box.appendChild(b);
+    }
+  }
+}
 function wait(ms){ return new Promise(res=>setTimeout(res,ms)); }
-init();
+
+/* ===== 原创音乐：星星自己写的旋律，用 WebAudio 实时合成，不使用任何外部音频素材 ===== */
+let actx=null, musicOn=false, musicTimer=null, step=0;
+function ensureAudio(){ if(!actx) actx=new (window.AudioContext||window.webkitAudioContext)(); if(actx.state==='suspended') actx.resume(); }
+function tone(freq,dur,type,vol,when=0){
+  if(!actx) return;
+  const t=actx.currentTime+when;
+  const o=actx.createOscillator(), g=actx.createGain();
+  o.type=type; o.frequency.value=freq;
+  g.gain.setValueAtTime(vol,t);
+  g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  o.connect(g).connect(actx.destination);
+  o.start(t); o.stop(t+dur+.02);
+}
+function sfx(freq,dur,type,vol){ ensureAudio(); tone(freq,dur,type,vol); }
+// 原创主旋律（C 大调欢快小调，星星现编）
+const MELODY=[523,587,659,784, 659,587,523,587, 440,523,587,659, 587,523,440,0,
+              523,587,659,880, 784,659,587,659, 523,587,440,392, 523,0,523,0];
+const BASS=[131,0,196,0, 175,0,196,0, 131,0,196,0, 175,0,147,0,
+            131,0,196,0, 175,0,196,0, 131,0,147,0, 131,0,0,0];
+function playStep(){
+  const m=MELODY[step%MELODY.length], b=BASS[step%BASS.length];
+  if(m) tone(m,.24,'triangle',.07);
+  if(b) tone(b,.3,'sine',.09);
+  step++;
+}
+function toggleMusic(){
+  ensureAudio();
+  musicOn=!musicOn;
+  document.getElementById('musicBtn').textContent=musicOn?'🎵 音乐：开':'🎵 音乐：关';
+  if(musicOn){ step=0; playStep(); musicTimer=setInterval(playStep,260); }
+  else clearInterval(musicTimer);
+}
+startLevel(Math.min(unlocked,40));
 </script>
 </body>
 </html>
