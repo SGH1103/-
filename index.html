@@ -38,9 +38,10 @@
 </head>
 <body>
 <h1>⭐ 开星消除</h1>
-<div class="sub">点两个相邻的图案交换，凑齐三个消除 · 共 40 关</div>
+<div class="sub">点两个相邻的图案交换，凑齐三个消除</div>
 <div class="hud">
-  <span>关卡 <b id="level">1</b>/40</span>
+  <span>关卡 <b id="level">1</b>/80</span>
+  <span>体力 <b id="stamina">30</b></span>
   <span>分数 <b id="score">0</b></span>
   <span>目标 <b id="target">0</b></span>
   <span>步数 <b id="moves">0</b></span>
@@ -54,21 +55,69 @@
   <button onclick="startLevel(level)">重玩本关</button>
   <button class="ghost" onclick="toggleLevels()">选关</button>
   <button class="ghost" id="musicBtn" onclick="toggleMusic()">🎵 音乐：关</button>
+  <button class="ghost" id="adBtn" onclick="watchAd()">📺 看广告 +10 体力</button>
+  <button class="ghost" onclick="recharge()">💎 充值体力</button>
 </div>
 <script>
 const N=8, ALL=['🍎','🍋','🍇','🍓','🫐','🍊','🍑'];
-// 40 关配置：目标分、步数、水果种类随关卡递增
-const LEVELS=Array.from({length:40},(_,i)=>({
-  target: 450 + i*38 + Math.floor(i/10)*120,
-  moves: Math.max(20, 30 - Math.floor(i/5)),
+// 80 关配置：目标分、步数、水果种类随关卡递增，难度逐渐加大
+const TOTAL_LEVELS=80;
+const LEVELS=Array.from({length:TOTAL_LEVELS},(_,i)=>({
+  target: 450 + i*38 + Math.floor(i/10)*120 + Math.max(0,i-40)*25,
+  moves: Math.max(16, 30 - Math.floor(i/5)),
   types: i<8 ? 5 : (i<24 ? 6 : 7)
 }));
+/* ===== 体力系统：每天固定 30 点，每次挑战一关消耗 5 点 ===== */
+const DAILY_STAMINA=30, STAMINA_COST=5, AD_REWARD=10;
+function todayKey(){ const d=new Date(); return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate(); }
+let staminaData=JSON.parse(localStorage.getItem('xx_stamina')||'null');
+if(!staminaData || staminaData.date!==todayKey()){
+  staminaData={date:todayKey(), stamina:DAILY_STAMINA, ads:0};
+  saveStamina();
+}
+function saveStamina(){ localStorage.setItem('xx_stamina',JSON.stringify(staminaData)); }
+function addStamina(n){ staminaData.stamina+=n; saveStamina(); update(); }
+let adPlaying=false;
+function watchAd(){
+  if(adPlaying) return;
+  // 正式上线时把这里换成平台的激励视频广告接口，广告播放完成后再发奖励
+  adPlaying=true;
+  const btn=document.getElementById('adBtn');
+  let left=5;
+  btn.textContent='📺 广告播放中 '+left+' 秒…';
+  const timer=setInterval(()=>{
+    left--;
+    if(left>0){ btn.textContent='📺 广告播放中 '+left+' 秒…'; return; }
+    clearInterval(timer);
+    adPlaying=false;
+    staminaData.ads++;
+    addStamina(AD_REWARD);
+    btn.textContent='📺 看广告 +10 体力';
+    document.getElementById('msg').textContent='广告看完啦，体力 +'+AD_REWARD+'，现在有 '+staminaData.stamina+' 点 ⚡';
+  },1000);
+}
+function recharge(){
+  // 正式上线时把这里换成平台支付接口，支付成功后再发体力；现在是演示版，不扣钱
+  const choice=prompt('充值体力（演示版，不扣钱）\n输入 1：6 元 = 30 体力\n输入 2：18 元 = 100 体力\n输入 3：30 元 = 200 体力');
+  const packs={'1':30,'2':100,'3':200};
+  if(packs[choice]){
+    addStamina(packs[choice]);
+    document.getElementById('msg').textContent='充值成功，体力 +'+packs[choice]+'，现在有 '+staminaData.stamina+' 点 ⚡';
+  }
+}
 let grid=[], score=0, moves=0, level=1, selected=null, busy=false, over=false;
 let unlocked=parseInt(localStorage.getItem('xx_unlocked')||'1');
 const board=document.getElementById('board');
 const cfg=()=>LEVELS[level-1];
 function rand(){ return Math.floor(Math.random()*cfg().types); }
-function startLevel(lv){
+function startLevel(lv, free){
+  if(!free){
+    if(staminaData.stamina<STAMINA_COST){
+      document.getElementById('msg').textContent='体力不够啦！看广告或充值补充体力，明天也会自动恢复到 '+DAILY_STAMINA+' 点 ⚡';
+      return;
+    }
+    staminaData.stamina-=STAMINA_COST; saveStamina();
+  }
   level=lv; score=0; moves=cfg().moves; selected=null; busy=false; over=false;
   document.getElementById('levels').style.display='none';
   board.style.display='grid';
@@ -81,6 +130,7 @@ function update(){
   document.getElementById('score').textContent=score;
   document.getElementById('target').textContent=cfg().target;
   document.getElementById('moves').textContent=moves;
+  document.getElementById('stamina').textContent=staminaData.stamina;
   document.getElementById('progress').style.width=Math.min(100,score/cfg().target*100)+'%';
 }
 function render(popSet){
@@ -150,9 +200,9 @@ async function click(r,c){
 function win(){
   over=true;
   const stars=score>=cfg().target*1.6?'⭐⭐⭐':(score>=cfg().target*1.25?'⭐⭐':'⭐');
-  if(level<40 && unlocked<level+1){ unlocked=level+1; localStorage.setItem('xx_unlocked',unlocked); }
+  if(level<TOTAL_LEVELS && unlocked<level+1){ unlocked=level+1; localStorage.setItem('xx_unlocked',unlocked); }
   document.getElementById('msg').innerHTML='🎉 第 '+level+' 关通关！'+stars+' 得分 '+score+
-    (level<40?' <button onclick="startLevel('+(level+1)+')">下一关 →</button>':' 🏆 40 关全通关，大哥威武！');
+    (level<TOTAL_LEVELS?' <button onclick="startLevel('+(level+1)+')">下一关 →</button>':' 🏆 全部关卡通关，大哥威武！');
   [523,659,784,1047].forEach((f,i)=>setTimeout(()=>sfx(f,.22,'triangle',.09),i*130));
 }
 function toggleLevels(){
@@ -162,7 +212,7 @@ function toggleLevels(){
   board.style.display=show?'none':'grid';
   if(show){
     box.innerHTML='';
-    for(let i=1;i<=40;i++){
+    for(let i=1;i<=TOTAL_LEVELS;i++){
       const b=document.createElement('button');
       b.className='lv'+(i<unlocked?' done':'')+(i===level?' current':'');
       b.textContent=i; b.disabled=i>unlocked;
@@ -205,7 +255,7 @@ function toggleMusic(){
   if(musicOn){ step=0; playStep(); musicTimer=setInterval(playStep,260); }
   else clearInterval(musicTimer);
 }
-startLevel(Math.min(unlocked,40));
+startLevel(Math.min(unlocked,TOTAL_LEVELS), true);
 </script>
 </body>
 </html>
