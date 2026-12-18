@@ -34,6 +34,24 @@
     .cell{width:40px;height:40px;font-size:24px}
     #levels{grid-template-columns:repeat(5,52px)}
   }
+  /* ===== 每日签到面板 ===== */
+  #signinOverlay { display:none; position:fixed; inset:0; background:rgba(10,12,30,.62);
+    z-index:20; align-items:center; justify-content:center; padding:16px; }
+  #signinCard { background:linear-gradient(160deg,#2a3468,#46306e); border-radius:20px;
+    padding:22px 20px; width:min(420px,94vw); text-align:center;
+    box-shadow:0 14px 44px rgba(0,0,0,.45); }
+  #signinCard h2 { font-size:22px; margin-bottom:6px; }
+  #signinCard .tip { opacity:.88; font-size:13px; margin-bottom:14px; }
+  #signinGrid { display:grid; grid-template-columns:repeat(7,1fr); gap:6px; margin-bottom:16px; }
+  .sign-day { background:rgba(255,255,255,.12); border-radius:12px; padding:9px 2px;
+    font-size:12px; line-height:1.5; }
+  .sign-day b { display:block; font-size:15px; color:#ffd95e; }
+  .sign-day.done { background:#3f9d63; }
+  .sign-day.done b { color:#fff; }
+  .sign-day.today { outline:2px solid #ffd95e; background:rgba(255,217,94,.22); }
+  #signinBtn.claimable { animation:signPulse 1.2s ease-in-out infinite; }
+  @keyframes signPulse { 50%{transform:scale(1.06)} }
+  @media (prefers-reduced-motion:reduce){ #signinBtn.claimable{animation:none} }
   /* ===== 圣诞主题皮肤（代码自绘，2026-12-26 起自动恢复平常样子） ===== */
   #snow { display:none; }
   body.christmas { background:linear-gradient(160deg,#0d2b1d,#5e1a24); }
@@ -79,7 +97,19 @@
 <div id="board"></div>
 <div id="levels"></div>
 <div id="msg"></div>
+<div id="signinOverlay" role="dialog" aria-label="每日签到">
+  <div id="signinCard">
+    <h2>📅 每日签到</h2>
+    <div class="tip" id="signinTip">每天来签到领体力，连签越久领得越多！</div>
+    <div id="signinGrid"></div>
+    <div class="row" style="margin-top:0">
+      <button id="claimBtn" onclick="claimSignin()">领取体力</button>
+      <button class="ghost" onclick="closeSignin()">稍后再说</button>
+    </div>
+  </div>
+</div>
 <div class="row">
+  <button id="signinBtn" onclick="openSignin()">📅 每日签到</button>
   <button onclick="startLevel(level)">重玩本关</button>
   <button class="ghost" onclick="toggleLevels()">选关</button>
   <button class="ghost" id="musicBtn" onclick="toggleMusic()">🎵 音乐：关</button>
@@ -109,6 +139,62 @@ if(!staminaData || staminaData.date!==todayKey()){
 }
 function saveStamina(){ localStorage.setItem('xx_stamina',JSON.stringify(staminaData)); }
 function addStamina(n){ staminaData.stamina+=n; saveStamina(); update(); }
+/* ===== 每日签到：连续签到领体力，7 天一轮，断签从第 1 天重新算 =====
+   奖励体力与广告/充值体力一样跨天保留，不会被每日恢复清掉。 */
+// SIGNIN-LOGIC-START（纯逻辑，方便机器人测试：同日防重复领、连签、断签重置、7 天循环）
+const SIGNIN_REWARDS=[10,10,15,15,20,20,30];
+function dateKeyOffset(daysAgo){
+  const d=new Date(); d.setDate(d.getDate()-daysAgo);
+  return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();
+}
+// state={last:'2026-12-17',day:3} 表示上次签到日期和当时是第几天；返回今天的状态
+function signinStatus(state, today, yesterday){
+  if(state && state.last===today)
+    return {claimedToday:true, day:state.day, reward:SIGNIN_REWARDS[state.day-1]};
+  const day=(state && state.last===yesterday) ? state.day%7+1 : 1;
+  return {claimedToday:false, day:day, reward:SIGNIN_REWARDS[day-1]};
+}
+// SIGNIN-LOGIC-END
+let signinData=JSON.parse(localStorage.getItem('xx_signin')||'null');
+function currentSignin(){ return signinStatus(signinData, todayKey(), dateKeyOffset(1)); }
+function refreshSigninBtn(){
+  const s=currentSignin(), btn=document.getElementById('signinBtn');
+  btn.textContent=s.claimedToday ? '📅 已签到·第'+s.day+'天' : '📅 每日签到 🎁';
+  btn.classList.toggle('claimable', !s.claimedToday);
+}
+function renderSignin(){
+  const s=currentSignin();
+  document.getElementById('signinTip').textContent=s.claimedToday
+    ? '今天已签到，明天再来领第 '+(s.day%7+1)+' 天的 '+SIGNIN_REWARDS[s.day%7]+' 点体力 ⚡'
+    : '今天是连签第 '+s.day+' 天，可领 '+s.reward+' 点体力 ⚡';
+  const grid=document.getElementById('signinGrid');
+  grid.innerHTML='';
+  SIGNIN_REWARDS.forEach((reward,i)=>{
+    const d=document.createElement('div');
+    const dayNo=i+1;
+    const done=s.claimedToday ? dayNo<=s.day : dayNo<s.day;
+    d.className='sign-day'+(done?' done':'')+(dayNo===s.day?' today':'');
+    d.innerHTML='第'+dayNo+'天<b>'+(done?'✓':'+'+reward)+'</b>体力';
+    grid.appendChild(d);
+  });
+  const claim=document.getElementById('claimBtn');
+  claim.disabled=s.claimedToday;
+  claim.textContent=s.claimedToday ? '明天再来' : '领取 '+s.reward+' 体力';
+  claim.style.opacity=s.claimedToday ? .5 : 1;
+}
+function openSignin(){ renderSignin(); document.getElementById('signinOverlay').style.display='flex'; }
+function closeSignin(){ document.getElementById('signinOverlay').style.display='none'; }
+function claimSignin(){
+  const s=currentSignin();
+  if(s.claimedToday) return; // 同一天只能领一次
+  signinData={last:todayKey(), day:s.day};
+  localStorage.setItem('xx_signin',JSON.stringify(signinData));
+  addStamina(s.reward);
+  refreshSigninBtn(); renderSignin();
+  document.getElementById('msg').textContent='签到成功！连签第 '+s.day+' 天，体力 +'+s.reward+'，现在有 '+staminaData.stamina+' 点 ⚡';
+  sfx(784,.18,'triangle',.08); setTimeout(()=>sfx(1047,.22,'triangle',.08),130);
+  setTimeout(closeSignin,900);
+}
 let adPlaying=false;
 function watchAd(){
   if(adPlaying) return;
@@ -138,6 +224,7 @@ function recharge(){
   }
 }
 let grid=[], score=0, moves=0, level=1, selected=null, busy=false, over=false;
+let reviveUsed=false, attemptId=0; // 失败续命：每关最多一次
 let unlocked=parseInt(localStorage.getItem('xx_unlocked')||'1');
 const board=document.getElementById('board');
 const cfg=()=>LEVELS[level-1];
@@ -151,6 +238,7 @@ function startLevel(lv, free){
     staminaData.stamina-=STAMINA_COST; saveStamina();
   }
   level=lv; score=0; moves=cfg().moves; selected=null; busy=false; over=false;
+  reviveUsed=false; attemptId++;
   document.getElementById('levels').style.display='none';
   board.style.display='grid';
   do{ grid=Array.from({length:N},()=>Array.from({length:N},rand)); }while(findMatches().length||!hasMove());
@@ -221,13 +309,46 @@ async function click(r,c){
   }
   document.getElementById('combo').textContent='x1';
   if(score>=cfg().target){ win(); }
-  else if(moves<=0){ over=true; document.getElementById('msg').textContent='差一点！本关目标 '+cfg().target+' 分，你拿到 '+score+' 分，再试一次吧 💪'; sfx(220,.35,'sawtooth',.05); }
+  else if(moves<=0){ over=true; showFail(); sfx(220,.35,'sawtooth',.05); }
   else if(!hasMove()){
     document.getElementById('msg').textContent='没路啦，棋盘已洗牌！';
     do{ grid=Array.from({length:N},()=>Array.from({length:N},rand)); }while(findMatches().length||!hasMove());
     render();
   }
   busy=false;
+}
+/* ===== 失败挽留：步数用完差一点时，看演示广告续命 +5 步，每关限一次 =====
+   差得越少越不甘心，这时给一次续命机会，玩家最容易留下来继续玩；
+   限一次是防止无限续命把难度冲没。广告仍是演示版，不播真广告、不扣钱。 */
+const REVIVE_MOVES=5;
+// REVIVE-LOGIC-START（纯逻辑，方便机器人测试）
+function canRevive(state){ return state.over && !state.reviveUsed && state.moves<=0 && state.score<state.target; }
+// REVIVE-LOGIC-END
+function showFail(){
+  const gap=cfg().target-score;
+  const offer=canRevive({over:over, reviveUsed:reviveUsed, moves:moves, score:score, target:cfg().target});
+  document.getElementById('msg').innerHTML='差一点！还差 <b>'+gap+'</b> 分就过关了（目标 '+cfg().target+' 分，你拿到 '+score+' 分）'+
+    (offer?' <button onclick="revive()">📺 看广告续命 +'+REVIVE_MOVES+' 步</button>':'')+
+    ' <button class="ghost" onclick="startLevel(level)">重玩本关</button>';
+}
+function revive(){
+  if(adPlaying || !canRevive({over:over, reviveUsed:reviveUsed, moves:moves, score:score, target:cfg().target})) return;
+  // 正式上线时把这里换成平台的激励视频广告接口，广告播放完成后再发步数
+  adPlaying=true; reviveUsed=true;
+  const myAttempt=attemptId;
+  let left=5;
+  const msg=document.getElementById('msg');
+  msg.textContent='📺 广告播放中 '+left+' 秒，看完续命 +'+REVIVE_MOVES+' 步…';
+  const timer=setInterval(()=>{
+    left--;
+    if(left>0){ msg.textContent='📺 广告播放中 '+left+' 秒，看完续命 +'+REVIVE_MOVES+' 步…'; return; }
+    clearInterval(timer);
+    adPlaying=false;
+    if(myAttempt!==attemptId) return; // 广告期间已重开新关，步数不发到新关上
+    moves+=REVIVE_MOVES; over=false; update();
+    msg.textContent='续命成功！+' +REVIVE_MOVES+' 步，还差 '+(cfg().target-score)+' 分，加油 💪';
+    sfx(784,.18,'triangle',.08); setTimeout(()=>sfx(1047,.22,'triangle',.08),130);
+  },1000);
 }
 function win(){
   over=true;
@@ -313,6 +434,8 @@ function initChristmas(){
 }
 initChristmas();
 startLevel(Math.min(unlocked,TOTAL_LEVELS), true);
+refreshSigninBtn();
+if(!currentSignin().claimedToday) openSignin(); // 今天还没签到就先弹出来，别让玩家错过
 </script>
 </body>
 </html>
