@@ -16,9 +16,16 @@
   #board { display:grid; grid-template-columns:repeat(8,52px); grid-template-rows:repeat(8,52px); gap:6px; background:rgba(255,255,255,.08); padding:10px; border-radius:16px; }
   .cell { width:52px; height:52px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:30px; cursor:pointer; background:rgba(255,255,255,.12); transition:transform .15s,background .15s; user-select:none; }
   .cell:hover { transform:scale(1.06); }
+  .cell { position:relative; }
+  .cell.special { box-shadow:inset 0 0 0 3px #ffd95e,0 0 12px rgba(255,217,94,.75); background:rgba(255,217,94,.28); }
+  .cell .badge { position:absolute; right:1px; top:0; font-size:15px; line-height:1; pointer-events:none; text-shadow:0 1px 3px rgba(0,0,0,.6); }
+  .cell.star-tile { background:radial-gradient(circle,#fff3b0,#ffb703); }
   .cell.selected { background:#ffd95e; transform:scale(1.12); }
   .cell.pop { animation:pop .3s forwards; }
   @keyframes pop { 50%{transform:scale(1.35)} 100%{transform:scale(0);opacity:0} }
+  .cell.hint { animation:hintPulse .8s ease-in-out infinite; outline:3px solid #ffd95e; outline-offset:-3px; }
+  @keyframes hintPulse { 50%{transform:scale(1.14);background:rgba(255,217,94,.45)} }
+  @media (prefers-reduced-motion:reduce){ .cell.hint{animation:none;background:rgba(255,217,94,.45)} }
   .row { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin-top:16px; }
   button { padding:10px 22px; font-size:15px; border:none; border-radius:999px; background:#ffd95e; color:#3a2a5e; font-weight:bold; cursor:pointer; }
   button:hover { background:#ffe58a; }
@@ -84,7 +91,7 @@
 <body>
 <div id="snow" aria-hidden="true"></div>
 <h1 id="title">⭐ 开星消除</h1>
-<div class="sub" id="subtitle">点两个相邻的图案交换，凑齐三个消除</div>
+<div class="sub" id="subtitle">点两个相邻的图案交换，凑齐三个消除 · 四连出流星、五连出星星炸弹！</div>
 <div class="hud">
   <span>关卡 <b id="level">1</b>/80</span>
   <span>体力 <b id="stamina">30</b></span>
@@ -123,7 +130,7 @@ const TOTAL_LEVELS=80;
 // 难度曲线经机器人试玩校准（2026-12-16）：旧版第40关后几乎不可能通关，
 // 新版前期顺畅、后期逐渐吃力，避免玩家在中段撞墙流失
 const LEVELS=Array.from({length:TOTAL_LEVELS},(_,i)=>({
-  target: 450 + i*14,
+  target: 500 + i*14,
   moves: Math.max(22, 30 - Math.floor(i/8)),
   types: i<15 ? 5 : (i<45 ? 6 : 7)
 }));
@@ -223,7 +230,8 @@ function recharge(){
     document.getElementById('msg').textContent='充值成功，体力 +'+packs[choice]+'，现在有 '+staminaData.stamina+' 点 ⚡';
   }
 }
-let grid=[], score=0, moves=0, level=1, selected=null, busy=false, over=false;
+let grid=[], spec=[], score=0, moves=0, level=1, selected=null, busy=false, over=false;
+let hintCells=null, hintTimer=null; // 空闲提示：闪烁一对可交换的图案
 let reviveUsed=false, attemptId=0; // 失败续命：每关最多一次
 let unlocked=parseInt(localStorage.getItem('xx_unlocked')||'1');
 const board=document.getElementById('board');
@@ -241,9 +249,10 @@ function startLevel(lv, free){
   reviveUsed=false; attemptId++;
   document.getElementById('levels').style.display='none';
   board.style.display='grid';
-  do{ grid=Array.from({length:N},()=>Array.from({length:N},rand)); }while(findMatches().length||!hasMove());
+  do{ grid=Array.from({length:N},()=>Array.from({length:N},rand)); spec=Array.from({length:N},()=>Array(N).fill(null)); }while(findMatches().length||!hasMove());
   render(); update();
   document.getElementById('msg').textContent='第 '+level+' 关：'+cfg().moves+' 步内拿到 '+cfg().target+' 分！';
+  scheduleHint();
 }
 function update(){
   document.getElementById('level').textContent=level;
@@ -257,8 +266,9 @@ function render(popSet){
   board.innerHTML='';
   for(let r=0;r<N;r++) for(let c=0;c<N;c++){
     const d=document.createElement('div');
-    d.className='cell'+(selected&&selected[0]===r&&selected[1]===c?' selected':'')+(popSet&&popSet.has(r+','+c)?' pop':'');
-    d.textContent=ALL[grid[r][c]];
+    const sp=spec[r]&&spec[r][c];
+    d.className='cell'+(sp?' special':'')+(sp==='star'?' star-tile':'')+(selected&&selected[0]===r&&selected[1]===c?' selected':'')+(popSet&&popSet.has(r+','+c)?' pop':'')+(hintCells&&hintCells.some(([hr,hc])=>hr===r&&hc===c)?' hint':'');
+    d.innerHTML=ALL[grid[r][c]]+(sp?'<span class="badge">'+({h:'↔️',v:'↕️',bomb:'💥',star:'⭐'}[sp])+'</span>':'');
     d.onclick=()=>click(r,c);
     board.appendChild(d);
   }
@@ -271,48 +281,166 @@ function findMatches(){
     if(grid[r][c]===grid[r+1][c]&&grid[r][c]===grid[r+2][c]){s.add(r+','+c);s.add((r+1)+','+c);s.add((r+2)+','+c);}
   return [...s];
 }
-function swap(a,b){ [grid[a[0]][a[1]],grid[b[0]][b[1]]]=[grid[b[0]][b[1]],grid[a[0]][a[1]]]; }
-function hasMove(){
+function swap(a,b){ [grid[a[0]][a[1]],grid[b[0]][b[1]]]=[grid[b[0]][b[1]],grid[a[0]][a[1]]];
+  [spec[a[0]][a[1]],spec[b[0]][b[1]]]=[spec[b[0]][b[1]],spec[a[0]][a[1]]]; }
+/* ===== 特殊棋子（借鉴主流消除语法，标记全部代码自绘） =====
+   四连 → 流星（↔️清整行 / ↕️清整列，按连消方向）
+   L/T 形 → 爆炸星（💥清 3x3）；五连 → 星星炸弹（⭐清掉同色全部）
+   触发方式：被消除波及、与相邻图案交换、或选中后再点一次自己；
+   特殊棋子互相波及时连锁引爆。 */
+// SPECIAL-LOGIC-START（纯逻辑，方便机器人测试）
+function findMatchGroups(){
+  const groups=[];
+  for(let r=0;r<N;r++){ let c=0; while(c<N){ let e=c; while(e+1<N&&grid[r][e+1]===grid[r][c]&&grid[r][c]>=0)e++;
+    if(e-c+1>=3) groups.push({dir:'h',type:grid[r][c],cells:Array.from({length:e-c+1},(_,k)=>[r,c+k])}); c=e+1; } }
+  for(let c=0;c<N;c++){ let r=0; while(r<N){ let e=r; while(e+1<N&&grid[e+1][c]===grid[r][c]&&grid[r][c]>=0)e++;
+    if(e-r+1>=3) groups.push({dir:'v',type:grid[r][c],cells:Array.from({length:e-r+1},(_,k)=>[r+k,c])}); r=e+1; } }
+  return groups;
+}
+// 决定本轮要生成的特殊棋子：[{r,c,kind}]，生成格不被消除
+function planCreations(groups, swapCells){
+  const creations=[], used=new Set();
+  const pick=(cells)=>{ const hit=(swapCells||[]).find(([r,c])=>cells.some(([gr,gc])=>gr===r&&gc===c));
+    return hit||cells[Math.floor(cells.length/2)]; };
+  // L/T：横竖两组同色相交 → 爆炸星
+  for(const a of groups) for(const b of groups){
+    if(a.dir==='h'&&b.dir==='v'&&a.type===b.type){
+      const cross=a.cells.find(([r,c])=>b.cells.some(([br,bc])=>br===r&&bc===c));
+      if(cross&&!used.has(cross.join(','))){ creations.push({r:cross[0],c:cross[1],kind:'bomb'}); used.add(cross.join(',')); }
+    }
+  }
+  for(const g of groups){
+    if(g.cells.length>=5){ const [r,c]=pick(g.cells);
+      if(!used.has(r+','+c)){ creations.push({r,c,kind:'star'}); used.add(r+','+c); } }
+    else if(g.cells.length===4){ const [r,c]=pick(g.cells);
+      if(!used.has(r+','+c)){ creations.push({r,c,kind:g.dir}); used.add(r+','+c); } }
+  }
+  return creations;
+}
+// 把被波及的特殊棋子效果展开进清除集（连锁引爆），starType 指定星星炸弹清哪种颜色
+function expandSpecials(clearSet, starType){
+  const queue=[...clearSet], fired=new Set();
+  while(queue.length){
+    const k=queue.pop(); if(fired.has(k)) continue; fired.add(k);
+    const [r,c]=k.split(',').map(Number), sp=spec[r]&&spec[r][c];
+    if(!sp) continue;
+    const add=(r2,c2)=>{ const k2=r2+','+c2; if(!clearSet.has(k2)){ clearSet.add(k2); queue.push(k2); } };
+    if(sp==='h') for(let c2=0;c2<N;c2++) add(r,c2);
+    else if(sp==='v') for(let r2=0;r2<N;r2++) add(r2,c);
+    else if(sp==='bomb') for(let r2=Math.max(0,r-1);r2<=Math.min(N-1,r+1);r2++)
+      for(let c2=Math.max(0,c-1);c2<=Math.min(N-1,c+1);c2++) add(r2,c2);
+    else if(sp==='star'){ const t=(starType!=null?starType:grid[r][c]);
+      for(let r2=0;r2<N;r2++) for(let c2=0;c2<N;c2++) if(grid[r2][c2]===t) add(r2,c2); }
+  }
+  return clearSet;
+}
+// SPECIAL-LOGIC-END
+function applyGravity(){
+  for(let c=0;c<N;c++){
+    const col=[]; for(let r=0;r<N;r++) if(grid[r][c]>=0) col.push([grid[r][c],spec[r][c]]);
+    while(col.length<N) col.unshift([rand(),null]);
+    for(let r=0;r<N;r++){ grid[r][c]=col[r][0]; spec[r][c]=col[r][1]; }
+  }
+}
+// 结算一整轮：initialClear 为交换/点击直接触发的特殊棋子位置（可空）
+async function resolveBoard(swapCells, initialClear, starType){
+  let combo=1, first=true;
+  while(true){
+    const groups=findMatchGroups();
+    const clearSet=new Set();
+    let creations=[];
+    if(first&&initialClear&&initialClear.length) initialClear.forEach(([r,c])=>clearSet.add(r+','+c));
+    if(groups.length){
+      creations=planCreations(groups, first?swapCells:null);
+      const keep=new Set(creations.map(x=>x.r+','+x.c));
+      for(const g of groups) for(const [r,c] of g.cells)
+        if(!keep.has(r+','+c)) clearSet.add(r+','+c);
+    }
+    if(!clearSet.size&&!creations.length) break;
+    expandSpecials(clearSet, first?starType:null);
+    for(const x of creations) clearSet.delete(x.r+','+x.c); // 生成格保命
+    document.getElementById('combo').textContent='x'+combo;
+    score+=clearSet.size*10*combo + creations.length*40;
+    update();
+    sfx(520+combo*120+(creations.length?260:0),.14,'triangle',.08);
+    if(creations.length) document.getElementById('msg').textContent=
+      creations.some(x=>x.kind==='star')?'⭐ 星星炸弹诞生！交换或再点一次引爆，清掉同色全部！':
+      creations.some(x=>x.kind==='bomb')?'💥 爆炸星诞生！引爆清 3x3！':'✨ 流星诞生！引爆清整行/整列！';
+    render(clearSet); await wait(310);
+    for(const k of clearSet){ const [r,c]=k.split(',').map(Number); grid[r][c]=-1; spec[r][c]=null; }
+    for(const x of creations) spec[x.r][x.c]=x.kind;
+    applyGravity(); render(); await wait(210);
+    combo++; first=false;
+  }
+  document.getElementById('combo').textContent='x1';
+}
+/* ===== 空闲提示：借鉴主流消除游戏，几秒没操作就闪烁一对能交换的图案 =====
+   新手卡住找不到步是最容易弃游的时刻；提示只指路，不改难度、不花体力。 */
+const HINT_DELAY=6000;
+// HINT-LOGIC-START（纯逻辑，方便机器人测试：提示的那一对交换后必须真的能消除）
+function findHint(){
   for(let r=0;r<N;r++) for(let c=0;c<N;c++)
     for(const [dr,dc] of [[0,1],[1,0]]){
       const r2=r+dr,c2=c+dc; if(r2>=N||c2>=N) continue;
-      swap([r,c],[r2,c2]); const ok=findMatches().length>0; swap([r,c],[r2,c2]);
-      if(ok) return true;
+      const spOk=!!(spec[r][c]||spec[r2][c2]); swap([r,c],[r2,c2]); const ok=spOk||findMatches().length>0; swap([r,c],[r2,c2]);
+      if(ok) return [[r,c],[r2,c2]];
     }
-  return false;
+  return null;
+}
+// HINT-LOGIC-END
+function hasMove(){ return findHint()!==null; }
+function clearHint(){ hintCells=null; if(hintTimer){ clearTimeout(hintTimer); hintTimer=null; } }
+function scheduleHint(){
+  clearHint();
+  if(over) return;
+  hintTimer=setTimeout(()=>{
+    hintTimer=null;
+    // 连消动画中、选关界面或签到弹窗打开时先不打扰，过一会儿再看
+    if(busy || document.getElementById('levels').style.display==='grid'
+       || document.getElementById('signinOverlay').style.display==='flex'){ scheduleHint(); return; }
+    if(over) return;
+    hintCells=findHint();
+    if(hintCells){
+      render();
+      document.getElementById('msg').textContent='💡 试试交换闪烁的两个图案';
+    }
+  },HINT_DELAY);
 }
 async function click(r,c){
   if(busy||over) return;
+  clearHint(); scheduleHint(); // 一有操作就收起提示，重新计时
   ensureAudio();
   if(!selected){ selected=[r,c]; render(); return; }
   const [sr,sc]=selected;
-  if(sr===r&&sc===c){ selected=null; render(); return; }
+  if(sr===r&&sc===c){
+    selected=null;
+    if(spec[r][c]){ // 选中特殊棋子再点一次自己 = 直接引爆，消耗一步
+      busy=true; moves--; update();
+      await resolveBoard([[r,c]],[[r,c]],null);
+      await afterResolve();
+    } else render();
+    return;
+  }
   if(Math.abs(sr-r)+Math.abs(sc-c)!==1){ selected=[r,c]; render(); return; }
   selected=null; busy=true;
+  const spA=spec[sr][sc], spB=spec[r][c];
   swap([sr,sc],[r,c]); render(); await wait(170);
-  if(!findMatches().length){ swap([sr,sc],[r,c]); render(); sfx(180,.08,'square',.04); busy=false; return; }
+  if(!spA&&!spB&&!findMatches().length){ swap([sr,sc],[r,c]); render(); sfx(180,.08,'square',.04); busy=false; return; }
   moves--; update();
-  let combo=1;
-  while(true){
-    const m=findMatches(); if(!m.length) break;
-    document.getElementById('combo').textContent='x'+combo;
-    score+=m.length*10*combo; update();
-    sfx(520+combo*120,.12,'triangle',.08);
-    render(new Set(m)); await wait(310);
-    for(const k of m){ const [mr,mc]=k.split(',').map(Number); grid[mr][mc]=-1; }
-    for(let c2=0;c2<N;c2++){
-      const col=grid.map(row=>row[c2]).filter(v=>v>=0);
-      while(col.length<N) col.unshift(rand());
-      for(let r2=0;r2<N;r2++) grid[r2][c2]=col[r2];
-    }
-    render(); await wait(210); combo++;
-  }
-  document.getElementById('combo').textContent='x1';
+  // 与特殊棋子交换即引爆（星星炸弹清掉对方的颜色）；普通消除照常结算
+  const triggers=[];
+  if(spA) triggers.push([r,c]);
+  if(spB) triggers.push([sr,sc]);
+  const starType=(spA==='star')?grid[sr][sc]:(spB==='star'?grid[r][c]:null);
+  await resolveBoard([[sr,sc],[r,c]], triggers, starType);
+  await afterResolve();
+}
+async function afterResolve(){
   if(score>=cfg().target){ win(); }
   else if(moves<=0){ over=true; showFail(); sfx(220,.35,'sawtooth',.05); }
   else if(!hasMove()){
     document.getElementById('msg').textContent='没路啦，棋盘已洗牌！';
-    do{ grid=Array.from({length:N},()=>Array.from({length:N},rand)); }while(findMatches().length||!hasMove());
+    do{ grid=Array.from({length:N},()=>Array.from({length:N},rand)); spec=Array.from({length:N},()=>Array(N).fill(null)); }while(findMatches().length||!hasMove());
     render();
   }
   busy=false;
@@ -325,6 +453,7 @@ const REVIVE_MOVES=5;
 function canRevive(state){ return state.over && !state.reviveUsed && state.moves<=0 && state.score<state.target; }
 // REVIVE-LOGIC-END
 function showFail(){
+  clearHint();
   const gap=cfg().target-score;
   const offer=canRevive({over:over, reviveUsed:reviveUsed, moves:moves, score:score, target:cfg().target});
   document.getElementById('msg').innerHTML='差一点！还差 <b>'+gap+'</b> 分就过关了（目标 '+cfg().target+' 分，你拿到 '+score+' 分）'+
@@ -345,13 +474,13 @@ function revive(){
     clearInterval(timer);
     adPlaying=false;
     if(myAttempt!==attemptId) return; // 广告期间已重开新关，步数不发到新关上
-    moves+=REVIVE_MOVES; over=false; update();
+    moves+=REVIVE_MOVES; over=false; update(); scheduleHint();
     msg.textContent='续命成功！+' +REVIVE_MOVES+' 步，还差 '+(cfg().target-score)+' 分，加油 💪';
     sfx(784,.18,'triangle',.08); setTimeout(()=>sfx(1047,.22,'triangle',.08),130);
   },1000);
 }
 function win(){
-  over=true;
+  over=true; clearHint();
   const stars=score>=cfg().target*1.6?'⭐⭐⭐':(score>=cfg().target*1.25?'⭐⭐':'⭐');
   if(level<TOTAL_LEVELS && unlocked<level+1){ unlocked=level+1; localStorage.setItem('xx_unlocked',unlocked); }
   document.getElementById('msg').innerHTML='🎉 第 '+level+' 关通关！'+stars+' 得分 '+score+
@@ -363,6 +492,7 @@ function toggleLevels(){
   const show=box.style.display!=='grid';
   box.style.display=show?'grid':'none';
   board.style.display=show?'none':'grid';
+  if(show) clearHint(); else scheduleHint();
   if(show){
     box.innerHTML='';
     for(let i=1;i<=TOTAL_LEVELS;i++){
