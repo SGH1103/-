@@ -13,8 +13,8 @@
   .hud span { background:rgba(255,255,255,.18); padding:4px 12px; border-radius:999px; } .hud b { color:#ffe45e; }
   #progressWrap { width:min(476px,92vw); height:12px; background:rgba(255,255,255,.30); border-radius:999px; overflow:hidden; box-shadow:inset 0 1px 3px rgba(0,0,0,.25); margin-bottom:12px; }
   #progress { height:100%; width:0; background:linear-gradient(90deg,#00e676,#ffee58,#ff9100,#ff4081); transition:width .3s; }
-  #board { display:grid; grid-template-columns:repeat(8,52px); grid-template-rows:repeat(8,52px); gap:6px; background:rgba(255,255,255,.22); padding:10px; border-radius:18px; box-shadow:0 10px 30px rgba(0,0,0,.30),inset 0 0 0 2px rgba(255,255,255,.35); }
-  .cell { width:52px; height:52px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:30px; cursor:pointer; background:rgba(255,255,255,.35); transition:transform .15s,background .15s; box-shadow:inset 0 -3px 0 rgba(0,0,0,.15),0 2px 5px rgba(0,0,0,.18); user-select:none; }
+  #board { position:relative; touch-action:none; display:grid; grid-template-columns:repeat(8,52px); grid-template-rows:repeat(8,52px); gap:6px; background:rgba(255,255,255,.22); padding:10px; border-radius:18px; box-shadow:0 10px 30px rgba(0,0,0,.30),inset 0 0 0 2px rgba(255,255,255,.35); }
+  .cell { touch-action:none; will-change:transform; width:52px; height:52px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:30px; cursor:pointer; background:rgba(255,255,255,.35); transition:transform .15s,background .15s; box-shadow:inset 0 -3px 0 rgba(0,0,0,.15),0 2px 5px rgba(0,0,0,.18); user-select:none; }
   .cell:hover { transform:scale(1.06); }
   .cell { position:relative; }
   .cell.special { box-shadow:inset 0 0 0 3px #ffd95e,0 0 12px rgba(255,217,94,.75); background:rgba(255,217,94,.28); }
@@ -22,8 +22,21 @@
   .cell.star-tile { background:radial-gradient(circle,#fff3b0,#ffb703); }
   .cell.c0{background:linear-gradient(145deg,#ff8a80,#ff1744)} .cell.c1{background:linear-gradient(145deg,#fff59d,#ffea00)} .cell.c2{background:linear-gradient(145deg,#ea80fc,#aa00ff)} .cell.c3{background:linear-gradient(145deg,#ff80ab,#f50057)} .cell.c4{background:linear-gradient(145deg,#82b1ff,#2962ff)} .cell.c5{background:linear-gradient(145deg,#ffd180,#ff9100)} .cell.c6{background:linear-gradient(145deg,#ffb3c6,#ff5d8f)}
   .cell.selected { background:#ffffff; outline:4px solid #ffe45e; transform:scale(1.14); }
-  .cell.pop { animation:pop .3s forwards; }
-  @keyframes pop { 50%{transform:scale(1.35)} 100%{transform:scale(0);opacity:0} }
+  /* 滑动交换：弹性缓动滑过去；下落补位：带一点回弹落稳 */
+  .cell.sliding { transition:transform .19s cubic-bezier(.34,1.45,.64,1); z-index:3; }
+  .cell.falling { transition:transform .27s cubic-bezier(.3,1.3,.5,1); z-index:2; }
+  .cell.pop { animation:pop .3s ease-in forwards; z-index:4; }
+  @keyframes pop { 35%{transform:scale(1.38) rotate(-6deg);filter:brightness(1.5)} 100%{transform:scale(0) rotate(24deg);opacity:0} }
+  .cell.born { animation:born .38s cubic-bezier(.34,1.8,.64,1); }
+  @keyframes born { 0%{transform:scale(.3)} 60%{transform:scale(1.3)} 100%{transform:scale(1)} }
+  .particle { position:absolute; z-index:6; pointer-events:none; font-size:15px; line-height:1;
+    text-shadow:0 0 6px rgba(255,228,94,.95); animation:particleFly .55s ease-out forwards; }
+  @keyframes particleFly { to { transform:translate(var(--dx),var(--dy)) scale(.15) rotate(170deg); opacity:0; } }
+  @media (prefers-reduced-motion:reduce){
+    .cell.sliding,.cell.falling{transition:none}
+    .cell.pop,.cell.born{animation-duration:.01s}
+    .particle{display:none}
+  }
   .cell.hint { animation:hintPulse .8s ease-in-out infinite; outline:3px solid #ffd95e; outline-offset:-3px; }
   @keyframes hintPulse { 50%{transform:scale(1.14);background:rgba(255,217,94,.45)} }
   @media (prefers-reduced-motion:reduce){ .cell.hint{animation:none;background:rgba(255,217,94,.45)} }
@@ -93,7 +106,7 @@
 <body>
 <div id="snow" aria-hidden="true"></div>
 <h1 id="title">⭐ 开星消除</h1>
-<div class="sub" id="subtitle">点两个相邻的图案交换，凑齐三个消除 · 四连出流星、五连出星星炸弹！</div>
+<div class="sub" id="subtitle">滑动或点选相邻图案交换，凑齐三个消除 · 四连出流星、五连出星星炸弹！</div>
 <div class="hud">
   <span>关卡 <b id="level">1</b>/80</span>
   <span>体力 <b id="stamina">30</b></span>
@@ -242,15 +255,60 @@ function update(){
   document.getElementById('stamina').textContent=staminaData.stamina;
   document.getElementById('progress').style.width=Math.min(100,score/cfg().target*100)+'%';
 }
-function render(popSet){
+/* ===== 动画渲染：FLIP 位移 =====
+   anim.offsets 是 Map：格子key -> [dx格, dy格]，表示这块棋子动画开始时
+   相对目标格的偏移；先把棋子摆到旧位置，下一帧再滑回原位，看起来就是
+   棋子真的滑过去/掉下来，而不是瞬间重绘。 */
+let pointerStart=null, suppressClickUntil=0;
+function cellPitch(){
+  const first=board.children&&board.children[0];
+  return (first&&first.offsetWidth)?first.offsetWidth+6:58; // 格宽+间隙
+}
+function render(popSet, anim){
   board.innerHTML='';
+  const els={};
   for(let r=0;r<N;r++) for(let c=0;c<N;c++){
     const d=document.createElement('div');
     const sp=spec[r]&&spec[r][c];
-    d.className='cell c'+grid[r][c]+(sp?' special':'')+(sp==='star'?' star-tile':'')+(selected&&selected[0]===r&&selected[1]===c?' selected':'')+(popSet&&popSet.has(r+','+c)?' pop':'')+(hintCells&&hintCells.some(([hr,hc])=>hr===r&&hc===c)?' hint':'');
+    d.className='cell c'+grid[r][c]+(sp?' special':'')+(sp==='star'?' star-tile':'')+(selected&&selected[0]===r&&selected[1]===c?' selected':'')+(popSet&&popSet.has(r+','+c)?' pop':'')+(anim&&anim.born&&anim.born.has(r+','+c)?' born':'')+(hintCells&&hintCells.some(([hr,hc])=>hr===r&&hc===c)?' hint':'');
     d.innerHTML=ALL[grid[r][c]]+(sp?'<span class="badge">'+({h:'↔️',v:'↕️',bomb:'💥',star:'⭐'}[sp])+'</span>':'');
-    d.onclick=()=>click(r,c);
+    d.onclick=()=>{ if(Date.now()<suppressClickUntil) return; click(r,c); };
+    d.onpointerdown=e=>{ pointerStart={r:r,c:c,x:e.clientX,y:e.clientY}; };
     board.appendChild(d);
+    els[r+','+c]=d;
+  }
+  if(anim&&anim.offsets&&anim.offsets.size){
+    const pitch=cellPitch(), moving=[];
+    for(const [k,off] of anim.offsets){
+      const d=els[k]; if(!d) continue;
+      d.classList.add(anim.cls||'sliding');
+      d.style.transform='translate('+(off[0]*pitch)+'px,'+(off[1]*pitch)+'px)';
+      moving.push(d);
+    }
+    // 下一帧清掉位移，CSS transition 负责平滑滑回
+    const release=()=>moving.forEach(d=>{ d.style.transform=''; });
+    if(typeof requestAnimationFrame==='function') requestAnimationFrame(()=>requestAnimationFrame(release));
+    else release();
+  }
+}
+/* 消除粒子：星星碎片向四周飞散，全部代码生成，不用外部素材 */
+function spawnParticles(clearSet){
+  if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const pitch=cellPitch(), pad=10, colors=['#ffe45e','#ff80ab','#82b1ff','#b9f6ca','#ffd180'];
+  for(const k of clearSet){
+    const [r,c]=k.split(',').map(Number);
+    for(let i=0;i<3;i++){
+      const p=document.createElement('span');
+      p.className='particle'; p.textContent='✦';
+      p.style.left=(pad+c*pitch+pitch/2-7)+'px';
+      p.style.top=(pad+r*pitch+pitch/2-7)+'px';
+      p.style.color=colors[Math.floor(Math.random()*colors.length)];
+      const ang=Math.random()*Math.PI*2, dist=26+Math.random()*34;
+      p.style['--dx']=Math.round(Math.cos(ang)*dist)+'px';
+      p.style['--dy']=Math.round(Math.sin(ang)*dist-14)+'px';
+      board.appendChild(p);
+      setTimeout(()=>{ if(p.remove) p.remove(); },600);
+    }
   }
 }
 function findMatches(){
@@ -315,12 +373,22 @@ function expandSpecials(clearSet, starType){
   return clearSet;
 }
 // SPECIAL-LOGIC-END
+// 重力下落并返回每块棋子的起始偏移（供下落动画用）：新棋子从棋盘上方掉进来
 function applyGravity(){
+  const offsets=new Map();
   for(let c=0;c<N;c++){
-    const col=[]; for(let r=0;r<N;r++) if(grid[r][c]>=0) col.push([grid[r][c],spec[r][c]]);
-    while(col.length<N) col.unshift([rand(),null]);
-    for(let r=0;r<N;r++){ grid[r][c]=col[r][0]; spec[r][c]=col[r][1]; }
+    const col=[]; for(let r=0;r<N;r++) if(grid[r][c]>=0) col.push([grid[r][c],spec[r][c],r]);
+    const fresh=N-col.length;
+    for(let r=0;r<N;r++){
+      if(r<fresh){ grid[r][c]=rand(); spec[r][c]=null; offsets.set(r+','+c,[0,-fresh]); }
+      else{
+        const [v,sp,fromR]=col[r-fresh];
+        grid[r][c]=v; spec[r][c]=sp;
+        if(fromR!==r) offsets.set(r+','+c,[0,fromR-r]);
+      }
+    }
   }
+  return offsets;
 }
 // 结算一整轮：initialClear 为交换/点击直接触发的特殊棋子位置（可空）
 async function resolveBoard(swapCells, initialClear, starType){
@@ -346,10 +414,14 @@ async function resolveBoard(swapCells, initialClear, starType){
     if(creations.length) document.getElementById('msg').textContent=
       creations.some(x=>x.kind==='star')?'⭐ 星星炸弹诞生！交换或再点一次引爆，清掉同色全部！':
       creations.some(x=>x.kind==='bomb')?'💥 爆炸星诞生！引爆清 3x3！':'✨ 流星诞生！引爆清整行/整列！';
-    render(clearSet); await wait(310);
+    // 连消越深节奏越快，爽感跟得上、不拖操作
+    const pace=Math.max(.62,1-(combo-1)*.13);
+    render(clearSet); spawnParticles(clearSet); await wait(300*pace);
     for(const k of clearSet){ const [r,c]=k.split(',').map(Number); grid[r][c]=-1; spec[r][c]=null; }
     for(const x of creations) spec[x.r][x.c]=x.kind;
-    applyGravity(); render(); await wait(210);
+    const fallOffsets=applyGravity();
+    render(null,{offsets:fallOffsets,cls:'falling',born:new Set(creations.map(x=>x.r+','+x.c))});
+    await wait(275*pace);
     combo++; first=false;
   }
   document.getElementById('combo').textContent='x1';
@@ -386,6 +458,50 @@ function scheduleHint(){
     }
   },HINT_DELAY);
 }
+/* 交换动画：两块棋子弹性滑向彼此的位置；无效交换再滑回来 */
+async function animateSwap(a,b){
+  swap(a,b);
+  const offsets=new Map();
+  offsets.set(a[0]+','+a[1],[b[1]-a[1],b[0]-a[0]]);
+  offsets.set(b[0]+','+b[1],[a[1]-b[1],a[0]-b[0]]);
+  render(null,{offsets:offsets,cls:'sliding'});
+  await wait(195);
+}
+async function doSwap(a,b){
+  const spA=spec[a[0]][a[1]], spB=spec[b[0]][b[1]];
+  await animateSwap(a,b);
+  if(!spA&&!spB&&!findMatches().length){
+    await animateSwap(a,b); // 没凑齐：弹回来，不扣步数
+    sfx(180,.08,'square',.04); busy=false; return;
+  }
+  moves--; update();
+  // 与特殊棋子交换即引爆（星星炸弹清掉对方的颜色）；普通消除照常结算
+  const triggers=[];
+  if(spA) triggers.push([b[0],b[1]]);
+  if(spB) triggers.push([a[0],a[1]]);
+  const starType=(spA==='star')?grid[a[0]][a[1]]:(spB==='star'?grid[b[0]][b[1]]:null);
+  await resolveBoard([a,b], triggers, starType);
+  await afterResolve();
+}
+/* 触摸/鼠标滑动手势：按住棋子朝一个方向滑就交换，和点击选中兼容 */
+function swipe(r,c,dr,dc){
+  const r2=r+dr, c2=c+dc;
+  if(busy||over||r2<0||r2>=N||c2<0||c2>=N) return;
+  clearHint(); scheduleHint();
+  ensureAudio();
+  selected=null; busy=true;
+  doSwap([r,c],[r2,c2]);
+}
+board.onpointermove=e=>{
+  if(!pointerStart) return;
+  const dx=e.clientX-pointerStart.x, dy=e.clientY-pointerStart.y;
+  if(Math.max(Math.abs(dx),Math.abs(dy))<26) return;
+  const {r,c}=pointerStart; pointerStart=null;
+  suppressClickUntil=Date.now()+450; // 滑动后别再触发点击
+  if(Math.abs(dx)>Math.abs(dy)) swipe(r,c,0,dx>0?1:-1);
+  else swipe(r,c,dy>0?1:-1,0);
+};
+board.onpointerup=board.onpointercancel=()=>{ pointerStart=null; };
 async function click(r,c){
   if(busy||over) return;
   clearHint(); scheduleHint(); // 一有操作就收起提示，重新计时
@@ -403,17 +519,7 @@ async function click(r,c){
   }
   if(Math.abs(sr-r)+Math.abs(sc-c)!==1){ selected=[r,c]; render(); return; }
   selected=null; busy=true;
-  const spA=spec[sr][sc], spB=spec[r][c];
-  swap([sr,sc],[r,c]); render(); await wait(170);
-  if(!spA&&!spB&&!findMatches().length){ swap([sr,sc],[r,c]); render(); sfx(180,.08,'square',.04); busy=false; return; }
-  moves--; update();
-  // 与特殊棋子交换即引爆（星星炸弹清掉对方的颜色）；普通消除照常结算
-  const triggers=[];
-  if(spA) triggers.push([r,c]);
-  if(spB) triggers.push([sr,sc]);
-  const starType=(spA==='star')?grid[sr][sc]:(spB==='star'?grid[r][c]:null);
-  await resolveBoard([[sr,sc],[r,c]], triggers, starType);
-  await afterResolve();
+  await doSwap([sr,sc],[r,c]);
 }
 async function afterResolve(){
   if(score>=cfg().target){ win(); }
