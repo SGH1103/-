@@ -6,36 +6,38 @@
 <title>开星消除</title>
 <style>
   * { box-sizing:border-box; margin:0; padding:0; }
-  body { font-family:"Microsoft YaHei",sans-serif; background:linear-gradient(160deg,#1b2340,#3a2a5e); color:#fff; min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:22px 12px; }
-  h1 { font-size:28px; margin-bottom:6px; }
-  .sub { opacity:.85; margin-bottom:14px; font-size:14px; text-align:center; }
+  body { font-family:"Microsoft YaHei",sans-serif; background:linear-gradient(150deg,#2b1b69 0%,#7b2d8b 45%,#e84393 80%,#ff7b54 115%); color:#fff; min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:22px 12px; }
+  h1 { font-size:32px; margin-bottom:6px; color:#ffe45e; text-shadow:0 2px 0 #e84393,0 4px 14px rgba(0,0,0,.35); letter-spacing:2px; }
+  .sub { opacity:.95; font-weight:bold; text-shadow:0 1px 4px rgba(0,0,0,.35); margin-bottom:14px; font-size:14px; text-align:center; }
   .hud { display:flex; gap:18px; flex-wrap:wrap; justify-content:center; margin-bottom:12px; font-size:15px; }
-  .hud b { color:#ffd95e; }
-  #progressWrap { width:min(476px,92vw); height:12px; background:rgba(255,255,255,.15); border-radius:999px; overflow:hidden; margin-bottom:12px; }
-  #progress { height:100%; width:0; background:linear-gradient(90deg,#ffd95e,#ff9d5c); transition:width .3s; }
-  #board { display:grid; grid-template-columns:repeat(8,52px); grid-template-rows:repeat(8,52px); gap:6px; background:rgba(255,255,255,.08); padding:10px; border-radius:16px; }
-  .cell { width:52px; height:52px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:30px; cursor:pointer; background:rgba(255,255,255,.12); transition:transform .15s,background .15s; user-select:none; }
+  .hud span { background:rgba(255,255,255,.18); padding:4px 12px; border-radius:999px; } .hud b { color:#ffe45e; }
+  #progressWrap { width:min(476px,92vw); height:12px; background:rgba(255,255,255,.30); border-radius:999px; overflow:hidden; box-shadow:inset 0 1px 3px rgba(0,0,0,.25); margin-bottom:12px; }
+  #progress { height:100%; width:0; background:linear-gradient(90deg,#00e676,#ffee58,#ff9100,#ff4081); transition:width .3s; }
+  #board { display:grid; grid-template-columns:repeat(8,52px); grid-template-rows:repeat(8,52px); gap:6px; background:rgba(255,255,255,.22); padding:10px; border-radius:18px; box-shadow:0 10px 30px rgba(0,0,0,.30),inset 0 0 0 2px rgba(255,255,255,.35); }
+  .cell { width:52px; height:52px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:30px; cursor:pointer; background:rgba(255,255,255,.35); transition:transform .15s,background .15s; box-shadow:inset 0 -3px 0 rgba(0,0,0,.15),0 2px 5px rgba(0,0,0,.18); user-select:none; }
   .cell:hover { transform:scale(1.06); }
   .cell { position:relative; }
   .cell.special { box-shadow:inset 0 0 0 3px #ffd95e,0 0 12px rgba(255,217,94,.75); background:rgba(255,217,94,.28); }
   .cell .badge { position:absolute; right:1px; top:0; font-size:15px; line-height:1; pointer-events:none; text-shadow:0 1px 3px rgba(0,0,0,.6); }
   .cell.star-tile { background:radial-gradient(circle,#fff3b0,#ffb703); }
-  .cell.selected { background:#ffd95e; transform:scale(1.12); }
+  .cell.c0{background:linear-gradient(145deg,#ff8a80,#ff1744)} .cell.c1{background:linear-gradient(145deg,#fff59d,#ffea00)} .cell.c2{background:linear-gradient(145deg,#ea80fc,#aa00ff)} .cell.c3{background:linear-gradient(145deg,#ff80ab,#f50057)} .cell.c4{background:linear-gradient(145deg,#82b1ff,#2962ff)} .cell.c5{background:linear-gradient(145deg,#ffd180,#ff9100)} .cell.c6{background:linear-gradient(145deg,#ffb3c6,#ff5d8f)}
+  .cell.selected { background:#ffffff; outline:4px solid #ffe45e; transform:scale(1.14); }
   .cell.pop { animation:pop .3s forwards; }
   @keyframes pop { 50%{transform:scale(1.35)} 100%{transform:scale(0);opacity:0} }
   .cell.hint { animation:hintPulse .8s ease-in-out infinite; outline:3px solid #ffd95e; outline-offset:-3px; }
   @keyframes hintPulse { 50%{transform:scale(1.14);background:rgba(255,217,94,.45)} }
   @media (prefers-reduced-motion:reduce){ .cell.hint{animation:none;background:rgba(255,217,94,.45)} }
   .row { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin-top:16px; }
-  button { padding:10px 22px; font-size:15px; border:none; border-radius:999px; background:#ffd95e; color:#3a2a5e; font-weight:bold; cursor:pointer; }
-  button:hover { background:#ffe58a; }
-  button.ghost { background:rgba(255,255,255,.15); color:#fff; }
-  #msg { margin-top:12px; min-height:24px; color:#ffd95e; text-align:center; font-size:17px; }
+  button { padding:10px 22px; font-size:15px; border:none; border-radius:999px; background:linear-gradient(90deg,#ffea00,#ff9100); color:#5e1a00; font-weight:bold; cursor:pointer; box-shadow:0 4px 12px rgba(0,0,0,.25); }
+  button:hover { filter:brightness(1.12); }
+  button.ghost { background:linear-gradient(90deg,#00b0ff,#7c4dff); color:#fff; }
+  #msg { margin-top:12px; min-height:24px; color:#fff; font-weight:bold; text-shadow:0 1px 4px rgba(0,0,0,.4); text-align:center; font-size:17px; }
   #levels { display:none; grid-template-columns:repeat(8,52px); gap:8px; margin-top:8px; }
-  .lv { width:52px; height:52px; border-radius:12px; border:none; background:rgba(255,255,255,.15); color:#fff; font-size:17px; cursor:pointer; }
-  .lv.done { background:#3f9d63; }
-  .lv.current { background:#ffd95e; color:#3a2a5e; font-weight:bold; }
+  .lv { width:52px; height:52px; border-radius:12px; border:none; background:linear-gradient(145deg,#448aff,#7c4dff); color:#fff; font-size:17px; cursor:pointer; }
+  .lv.done { background:linear-gradient(145deg,#00e676,#00b248); }
+  .lv.current { background:linear-gradient(145deg,#ffee58,#ff9100); color:#5e1a00; font-weight:bold; }
   .lv:disabled { opacity:.35; cursor:not-allowed; }
+  .lv small { display:block; font-size:10px; line-height:1.2; color:#ffd95e; }
   @media (max-width:520px){
     #board{grid-template-columns:repeat(8,40px);grid-template-rows:repeat(8,40px)}
     .cell{width:40px;height:40px;font-size:24px}
@@ -44,7 +46,7 @@
   /* ===== 每日签到面板 ===== */
   #signinOverlay { display:none; position:fixed; inset:0; background:rgba(10,12,30,.62);
     z-index:20; align-items:center; justify-content:center; padding:16px; }
-  #signinCard { background:linear-gradient(160deg,#2a3468,#46306e); border-radius:20px;
+  #signinCard { background:linear-gradient(160deg,#7b2d8b,#e84393); border-radius:20px;
     padding:22px 20px; width:min(420px,94vw); text-align:center;
     box-shadow:0 14px 44px rgba(0,0,0,.45); }
   #signinCard h2 { font-size:22px; margin-bottom:6px; }
@@ -61,7 +63,7 @@
   @media (prefers-reduced-motion:reduce){ #signinBtn.claimable{animation:none} }
   /* ===== 圣诞主题皮肤（代码自绘，2026-12-26 起自动恢复平常样子） ===== */
   #snow { display:none; }
-  body.christmas { background:linear-gradient(160deg,#0d2b1d,#5e1a24); }
+  body.christmas { background:linear-gradient(150deg,#00695c 0%,#00a651 35%,#d81b3a 90%); }
   body.christmas h1 { position:relative; text-shadow:0 2px 10px rgba(0,0,0,.35); }
   body.christmas .hud b, body.christmas #msg { color:#ffe58a; }
   body.christmas #progress { background:linear-gradient(90deg,#e63946,#2a9d5c,#ffd95e); }
@@ -120,7 +122,6 @@
   <button onclick="startLevel(level)">重玩本关</button>
   <button class="ghost" onclick="toggleLevels()">选关</button>
   <button class="ghost" id="musicBtn" onclick="toggleMusic()">🎵 音乐：关</button>
-  <button class="ghost" id="adBtn" onclick="watchAd()">📺 看广告 +10 体力</button>
   <button class="ghost" onclick="recharge()">💎 充值体力</button>
 </div>
 <script>
@@ -135,19 +136,19 @@ const LEVELS=Array.from({length:TOTAL_LEVELS},(_,i)=>({
   types: i<15 ? 5 : (i<45 ? 6 : 7)
 }));
 /* ===== 体力系统：每天固定 30 点，每次挑战一关消耗 5 点 ===== */
-const DAILY_STAMINA=30, STAMINA_COST=5, AD_REWARD=10;
+const DAILY_STAMINA=30, STAMINA_COST=5;
 function todayKey(){ const d=new Date(); return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate(); }
 let staminaData=JSON.parse(localStorage.getItem('xx_stamina')||'null');
 if(!staminaData || staminaData.date!==todayKey()){
-  // 每日恢复到至少 30 点；看广告/充值攒下的体力跨天保留，不清零
+  // 每日恢复到至少 30 点；签到/三星/充值攒下的体力跨天保留，不清零
   const carried=staminaData?Math.max(DAILY_STAMINA,staminaData.stamina):DAILY_STAMINA;
-  staminaData={date:todayKey(), stamina:carried, ads:0};
+  staminaData={date:todayKey(), stamina:carried};
   saveStamina();
 }
 function saveStamina(){ localStorage.setItem('xx_stamina',JSON.stringify(staminaData)); }
 function addStamina(n){ staminaData.stamina+=n; saveStamina(); update(); }
 /* ===== 每日签到：连续签到领体力，7 天一轮，断签从第 1 天重新算 =====
-   奖励体力与广告/充值体力一样跨天保留，不会被每日恢复清掉。 */
+   奖励体力跨天保留，不会被每日恢复清掉。 */
 // SIGNIN-LOGIC-START（纯逻辑，方便机器人测试：同日防重复领、连签、断签重置、7 天循环）
 const SIGNIN_REWARDS=[10,10,15,15,20,20,30];
 function dateKeyOffset(daysAgo){
@@ -202,25 +203,6 @@ function claimSignin(){
   sfx(784,.18,'triangle',.08); setTimeout(()=>sfx(1047,.22,'triangle',.08),130);
   setTimeout(closeSignin,900);
 }
-let adPlaying=false;
-function watchAd(){
-  if(adPlaying) return;
-  // 正式上线时把这里换成平台的激励视频广告接口，广告播放完成后再发奖励
-  adPlaying=true;
-  const btn=document.getElementById('adBtn');
-  let left=5;
-  btn.textContent='📺 广告播放中 '+left+' 秒…';
-  const timer=setInterval(()=>{
-    left--;
-    if(left>0){ btn.textContent='📺 广告播放中 '+left+' 秒…'; return; }
-    clearInterval(timer);
-    adPlaying=false;
-    staminaData.ads++;
-    addStamina(AD_REWARD);
-    btn.textContent='📺 看广告 +10 体力';
-    document.getElementById('msg').textContent='广告看完啦，体力 +'+AD_REWARD+'，现在有 '+staminaData.stamina+' 点 ⚡';
-  },1000);
-}
 function recharge(){
   // 正式上线时把这里换成平台支付接口，支付成功后再发体力；现在是演示版，不扣钱
   const choice=prompt('充值体力（演示版，不扣钱）\n输入 1：6 元 = 30 体力\n输入 2：18 元 = 100 体力\n输入 3：30 元 = 200 体力');
@@ -232,7 +214,6 @@ function recharge(){
 }
 let grid=[], spec=[], score=0, moves=0, level=1, selected=null, busy=false, over=false;
 let hintCells=null, hintTimer=null; // 空闲提示：闪烁一对可交换的图案
-let reviveUsed=false, attemptId=0; // 失败续命：每关最多一次
 let unlocked=parseInt(localStorage.getItem('xx_unlocked')||'1');
 const board=document.getElementById('board');
 const cfg=()=>LEVELS[level-1];
@@ -240,13 +221,12 @@ function rand(){ return Math.floor(Math.random()*cfg().types); }
 function startLevel(lv, free){
   if(!free){
     if(staminaData.stamina<STAMINA_COST){
-      document.getElementById('msg').textContent='体力不够啦！看广告或充值补充体力，明天也会自动恢复到 '+DAILY_STAMINA+' 点 ⚡';
+      document.getElementById('msg').textContent='体力不够啦！每日签到、三星通关都能补体力，也可以充值；明天会自动恢复到 '+DAILY_STAMINA+' 点 ⚡';
       return;
     }
     staminaData.stamina-=STAMINA_COST; saveStamina();
   }
   level=lv; score=0; moves=cfg().moves; selected=null; busy=false; over=false;
-  reviveUsed=false; attemptId++;
   document.getElementById('levels').style.display='none';
   board.style.display='grid';
   do{ grid=Array.from({length:N},()=>Array.from({length:N},rand)); spec=Array.from({length:N},()=>Array(N).fill(null)); }while(findMatches().length||!hasMove());
@@ -267,7 +247,7 @@ function render(popSet){
   for(let r=0;r<N;r++) for(let c=0;c<N;c++){
     const d=document.createElement('div');
     const sp=spec[r]&&spec[r][c];
-    d.className='cell'+(sp?' special':'')+(sp==='star'?' star-tile':'')+(selected&&selected[0]===r&&selected[1]===c?' selected':'')+(popSet&&popSet.has(r+','+c)?' pop':'')+(hintCells&&hintCells.some(([hr,hc])=>hr===r&&hc===c)?' hint':'');
+    d.className='cell c'+grid[r][c]+(sp?' special':'')+(sp==='star'?' star-tile':'')+(selected&&selected[0]===r&&selected[1]===c?' selected':'')+(popSet&&popSet.has(r+','+c)?' pop':'')+(hintCells&&hintCells.some(([hr,hc])=>hr===r&&hc===c)?' hint':'');
     d.innerHTML=ALL[grid[r][c]]+(sp?'<span class="badge">'+({h:'↔️',v:'↕️',bomb:'💥',star:'⭐'}[sp])+'</span>':'');
     d.onclick=()=>click(r,c);
     board.appendChild(d);
@@ -445,45 +425,37 @@ async function afterResolve(){
   }
   busy=false;
 }
-/* ===== 失败挽留：步数用完差一点时，看演示广告续命 +5 步，每关限一次 =====
-   差得越少越不甘心，这时给一次续命机会，玩家最容易留下来继续玩；
-   限一次是防止无限续命把难度冲没。广告仍是演示版，不播真广告、不扣钱。 */
-const REVIVE_MOVES=5;
-// REVIVE-LOGIC-START（纯逻辑，方便机器人测试）
-function canRevive(state){ return state.over && !state.reviveUsed && state.moves<=0 && state.score<state.target; }
-// REVIVE-LOGIC-END
+/* ===== 失败提示：显示差多少分，鼓励重玩 ===== */
 function showFail(){
   clearHint();
   const gap=cfg().target-score;
-  const offer=canRevive({over:over, reviveUsed:reviveUsed, moves:moves, score:score, target:cfg().target});
   document.getElementById('msg').innerHTML='差一点！还差 <b>'+gap+'</b> 分就过关了（目标 '+cfg().target+' 分，你拿到 '+score+' 分）'+
-    (offer?' <button onclick="revive()">📺 看广告续命 +'+REVIVE_MOVES+' 步</button>':'')+
-    ' <button class="ghost" onclick="startLevel(level)">重玩本关</button>';
+    ' <button onclick="startLevel(level)">再试一次</button>';
 }
-function revive(){
-  if(adPlaying || !canRevive({over:over, reviveUsed:reviveUsed, moves:moves, score:score, target:cfg().target})) return;
-  // 正式上线时把这里换成平台的激励视频广告接口，广告播放完成后再发步数
-  adPlaying=true; reviveUsed=true;
-  const myAttempt=attemptId;
-  let left=5;
-  const msg=document.getElementById('msg');
-  msg.textContent='📺 广告播放中 '+left+' 秒，看完续命 +'+REVIVE_MOVES+' 步…';
-  const timer=setInterval(()=>{
-    left--;
-    if(left>0){ msg.textContent='📺 广告播放中 '+left+' 秒，看完续命 +'+REVIVE_MOVES+' 步…'; return; }
-    clearInterval(timer);
-    adPlaying=false;
-    if(myAttempt!==attemptId) return; // 广告期间已重开新关，步数不发到新关上
-    moves+=REVIVE_MOVES; over=false; update(); scheduleHint();
-    msg.textContent='续命成功！+' +REVIVE_MOVES+' 步，还差 '+(cfg().target-score)+' 分，加油 💪';
-    sfx(784,.18,'triangle',.08); setTimeout(()=>sfx(1047,.22,'triangle',.08),130);
-  },1000);
-}
+/* ===== 三星返体力：每关首次拿到三星返还 5 点体力（正好一关的消耗） =====
+   借鉴主流消除的回血循环：打得好就不用等体力，给玩家回头刷三星的理由；
+   只发首次三星，重复刷同一关不能无限刷体力，体力经济不被冲垮。
+   最佳星级存本地，选关界面也能看到每关拿了几颗星。 */
+const STAR_STAMINA_REWARD=5;
+// STAR-LOGIC-START（纯逻辑，方便机器人测试：星级判定、首次三星才返体力）
+function starRating(score,target){ return score>=target*1.6?3:(score>=target*1.25?2:1); }
+function starReward(prevBest,newStars){ return (newStars===3 && (prevBest||0)<3) ? STAR_STAMINA_REWARD : 0; }
+// STAR-LOGIC-END
+let bestStars={};
+try{ bestStars=JSON.parse(localStorage.getItem('xx_stars')||'{}')||{}; }catch(e){ bestStars={}; }
 function win(){
   over=true; clearHint();
-  const stars=score>=cfg().target*1.6?'⭐⭐⭐':(score>=cfg().target*1.25?'⭐⭐':'⭐');
+  const starCount=starRating(score,cfg().target);
+  const stars='⭐'.repeat(starCount);
+  const reward=starReward(bestStars[level],starCount);
+  if(starCount>(bestStars[level]||0)){
+    bestStars[level]=starCount;
+    localStorage.setItem('xx_stars',JSON.stringify(bestStars));
+  }
+  if(reward) addStamina(reward);
   if(level<TOTAL_LEVELS && unlocked<level+1){ unlocked=level+1; localStorage.setItem('xx_unlocked',unlocked); }
   document.getElementById('msg').innerHTML='🎉 第 '+level+' 关通关！'+stars+' 得分 '+score+
+    (reward?' 首次三星，体力 +'+reward+' ⚡':'')+
     (level<TOTAL_LEVELS?' <button onclick="startLevel('+(level+1)+')">下一关 →</button>':' 🏆 全部关卡通关，大哥威武！');
   [523,659,784,1047].forEach((f,i)=>setTimeout(()=>sfx(f,.22,'triangle',.09),i*130));
 }
@@ -498,7 +470,8 @@ function toggleLevels(){
     for(let i=1;i<=TOTAL_LEVELS;i++){
       const b=document.createElement('button');
       b.className='lv'+(i<unlocked?' done':'')+(i===level?' current':'');
-      b.textContent=i; b.disabled=i>unlocked;
+      b.innerHTML=i+(bestStars[i]?'<small>'+'⭐'.repeat(bestStars[i])+'</small>':'');
+      b.disabled=i>unlocked;
       b.onclick=()=>startLevel(i);
       box.appendChild(b);
     }
